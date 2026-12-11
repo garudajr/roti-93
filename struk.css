@@ -4,7 +4,7 @@ body{margin:0;padding:16px;background:#eceef2;color:#111;font:14px/1.45 "Courier
 .actions{display:flex;justify-content:center;margin-bottom:12px}
 .actions button{font:600 15px system-ui,sans-serif;background:#7a3e12;color:#fff;border:0;border-radius:10px;padding:12px 20px;cursor:pointer;width:100%}
 .paper{background:#fff;padding:22px 18px;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.08)}
-.logo{display:block;width:72px;height:72px;object-fit:contain;margin:0 auto 10px;border-radius:14px}
+.logo{display:block;width:136px;height:auto;max-width:62%;object-fit:contain;margin:0 auto 8px}
 .center{text-align:center}.bold{font-weight:700}
 .shop{font-size:17px;font-weight:700;margin:0;text-align:center}
 .addr{margin:4px 0 0;text-align:center;font-size:13px;white-space:pre-line}

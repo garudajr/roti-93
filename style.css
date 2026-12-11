@@ -24,3 +24,11 @@ main{max-width:1000px;margin:auto;padding:8px;display:grid;gap:12px}
 .logo-prev{max-width:100%;border:1px dashed #999;image-rendering:pixelated}
 .hint{font-size:.9rem;color:#555;margin:6px 0}
 #toast{position:fixed;bottom:12px;left:12px;right:12px;background:#222;color:#fff;padding:12px;border-radius:8px;z-index:10}#toast:empty{display:none}
+button.sec{background:#2d5f8b;color:#fff}
+button.wa{background:#1b873f;color:#fff}
+.bt-row{margin-top:8px}.bt-row button{width:100%}
+.pay-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.trx{padding:8px 0;border-bottom:1px solid var(--l);display:grid;gap:6px}
+.trx-info small{color:#555}
+.trx-acts{display:flex;flex-wrap:wrap;gap:6px}
+.trx-acts button{padding:7px 10px;font-size:.9rem}

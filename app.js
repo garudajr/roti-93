@@ -1,6 +1,7 @@
 'use strict';
 const KEY='roti93.vault',$=s=>document.querySelector(s),enc=new TextEncoder();
 const DEF_FOOT='Terima kasih! Jangan lupa untuk kembali menikmati roti kami ya.';
+const DEF_LOGO='./logo-struk.png';
 const ORDERS=['Take Away','Delivery','Pre-Order'];
 const MONTHS=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 const rp=n=>'Rp'+Number(n).toLocaleString('id-ID');
@@ -12,12 +13,12 @@ const fmtTime=ms=>{const d=new Date(ms),p=n=>String(n).padStart(2,'0');return`${
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const withTimeout=(p,ms,msg)=>{let id;return Promise.race([p,new Promise((_,rej)=>{id=setTimeout(()=>rej(Error(msg)),ms)})]).finally(()=>clearTimeout(id))};
 let db,key,admin,cart={},tab='kasir',edit=null,chr=null,btDev=null,last=Date.now(),timer,busy=false,queue=Promise.resolve();
-let draft={cust:'',order:'Take Away',pay:'Tunai',paid:''};
+let draft={cust:'',custWa:'',order:'Take Away',pay:'Tunai',paid:''};
 const toast=m=>{$('#toast').textContent=m;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',4500)};
 const vault=()=>JSON.parse(localStorage.getItem(KEY));
 const put=v=>localStorage.setItem(KEY,JSON.stringify(v));
 const fresh=()=>({
- shop:{name:'Roti 93',address:'',wa:'',ig:'',footer:DEF_FOOT,logo:'',idle:5,logoW:384,logoT:150,logoMode:'sharp',printMode:'ble',qrPdf:true},
+ shop:{name:'Roti 93',address:'',wa:'',ig:'',footer:DEF_FOOT,logo:'',logoVer:2,noLogo:false,idle:5,logoW:368,logoT:150,logoMode:'sharp',printMode:'ble'},
  must:true,seq:{},trx:[],
  products:[['Roti Cokelat',8000],['Roti Keju',9000],['Roti Sosis',10000],['Roti Tawar',15000]].map(([name,price],i)=>({id:'p'+i,name,price,cat:i<3?'Roti manis':'Roti tawar'}))
 });
@@ -26,9 +27,9 @@ function migrateShop(){
  const s=db.shop;
  if(s.ig===undefined)s.ig='';
  if(s.footer===undefined)s.footer=DEF_FOOT;
- if(s.qrPdf===undefined)s.qrPdf=true;
  if(!s.logoMode)s.logoMode='sharp';
  if(!s.printMode)s.printMode='ble';
+ if(!s.logoVer){s.logo='';s.logoSrc='';s.noLogo=false;s.logoVer=2;if(!s.logoW)s.logoW=368}
 }
 
 async function derive(pin,salt){
@@ -59,6 +60,7 @@ $('#login').onsubmit=async e=>{
   if(d.hash!==v.hash){v.fails++;if(v.fails>=5)v.until=Date.now()+30000*2**Math.min(v.fails-5,6);put(v);throw Error('PIN salah.')}
   db=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un(v.iv)},d.key,un(v.data))));
   migrateShop();
+  if(!db.shop.noLogo&&!db.shop.logo)await makeLogo().catch(()=>{});
   key=d.key;v.fails=0;v.until=0;put(v);admin=$('#who').value;last=Date.now();msg.textContent='';
   $('#lock').hidden=true;$('#app').hidden=false;render();
  }catch(err){msg.textContent=err.message||'Data rusak dan tidak bisa dibuka.'}
@@ -87,6 +89,58 @@ function strukUrl(t){
  return new URL('./struk.html',location.href).href+'#'+b64u(enc.encode(JSON.stringify(payload)));
 }
 
+function normWa(num){
+ const d=String(num||'').replace(/[^0-9]/g,'');
+ if(!d)return'';
+ if(d.startsWith('0'))return'62'+d.slice(1);
+ if(d.startsWith('8'))return'62'+d;
+ return d;
+}
+
+function waMessage(t){
+ const s=db.shop,foot=(s.footer??DEF_FOOT).trim();
+ const sapa=t.cust?`Halo Kak ${t.cust},`:'Halo Kak,';
+ const lines=[
+  sapa,
+  `Berikut data pembelian Anda di *${s.name}*:`,
+  '',
+  `No. Struk : ${t.no}`,
+  ...(t.cust?[`Pelanggan : ${t.cust}`]:[]),
+  `Transaksi : ${fmtTime(t.at)}`,
+  `Pesanan   : ${t.order||'Take Away'}`,
+  `Admin     : ${t.admin}`,
+  '',
+  '*Rincian Pesanan:*',
+  ...t.items.map(i=>`- ${i.name}\n  ${i.q} x ${rp(i.price)} = ${rp(i.q*i.price)}`),
+  '',
+  `*Total : ${rp(t.total)}*`,
+  ...(t.pay==='Non Tunai'
+   ?[`Pembayaran : Non Tunai (${rp(t.total)})`]
+   :[`Tunai : ${rp(t.paid)}`,`Kembalian : ${rp(Math.max(0,t.paid-t.total))}`]),
+  '',
+  'E-Struk (PDF):',
+  strukUrl(t)
+ ];
+ if(foot)lines.push('',foot);
+ if(s.ig)lines.push(`Instagram: ${s.ig}`);
+ return lines.join('\n');
+}
+
+async function sendWa(t){
+ if(!t)return;
+ let raw=t.custWa||'';
+ if(!raw){
+  const ans=prompt('Masukkan nomor WhatsApp pelanggan (contoh: 08123456789).\nKosongkan lalu OK untuk pilih kontak langsung di WhatsApp:','');
+  if(ans===null)return;
+  raw=ans.trim().slice(0,20);
+  if(raw)t.custWa=raw;
+ }
+ const phone=normWa(raw);
+ const url=`https://wa.me/${phone}?text=${encodeURIComponent(waMessage(t))}`;
+ window.open(url,'_blank','noopener');
+ if(raw){await save();render()}
+}
+
 function render(){
  let h='';const s=db.shop,isRaw=s.printMode==='rawbt';
  if(db.must)h=`<main><p>Ganti PIN awal 123456 sebelum memakai kasir. PIN yang terlupa tidak bisa dipulihkan.</p>${pinForm()}</main>`;
@@ -98,19 +152,20 @@ function render(){
    <div class="box"><h2>Keranjang</h2>${items().map(i=>`<div class="row"><span>${esc(i.name)}<br>${rp(i.price*i.q)}</span>${btn('dec','−',i.id)}<b>${i.q}</b>${btn('add','+',i.id)}</div>`).join('')||'<p>Ketuk produk untuk menambahkan.</p>'}
    <p class="total">Total: ${rp(total())}</p>
    <label>Nama pelanggan (opsional)<input id="cust" maxlength="32" placeholder="Kosongkan jika tidak perlu" value="${esc(draft.cust)}"></label>
+   <label>No. WhatsApp pelanggan (opsional)<input id="custWa" type="tel" maxlength="20" placeholder="08xxxxxxxxxx (untuk kirim WA otomatis)" value="${esc(draft.custWa)}"></label>
    <label>Jenis pesanan</label><div class="seg">${ORDERS.map(o=>btn('order',o,o,draft.order===o?'on':'alt')).join('')}</div>
    <label>Metode pembayaran</label><div class="seg">${['Tunai','Non Tunai'].map(m=>btn('paymode',m,m,draft.pay===m?'on':'alt')).join('')}</div>
    ${isCash?`<label>Uang bayar<input id="paid" type="number" min="0" inputmode="numeric" value="${esc(draft.paid)}"></label><p id="change">Kembalian: -</p>`:'<p class="hint">Pembayaran <b>Non Tunai</b> langsung tercatat lunas.</p>'}
-   <div class="wrap">${isRaw?'':btn('bt',chr?'Printer terhubung (Putuskan)':'Hubungkan Printer Bluetooth')}${btn('pay',isRaw?'Cetak Struk (RawBT)':'Cetak Struk','','')}</div></div>
-   <div class="box"><h2>Riwayat terakhir</h2>${db.trx.slice(-20).reverse().map(t=>`<div class="row"><span><b>${esc(t.no)}</b>${t.cust?` • ${esc(t.cust)}`:''}<br>${rp(t.total)} (${esc(t.pay||'Tunai')}) • ${esc(t.order||'Take Away')}</span>${btn('pdf','E-Struk',t.no)}${btn('re','Cetak',t.no)}</div>`).join('')||'Belum ada transaksi.'}</div>`;
+   ${isRaw?'':`<div class="bt-row">${btn('bt',chr?'Printer terhubung (Putuskan)':'Hubungkan Printer Bluetooth')}</div>`}
+   <div class="pay-acts">${btn('pay',isRaw?'Cetak Struk Offline (RawBT)':'Cetak Struk Offline','','')}${btn('paye','Cetak E-Struk','','sec')}</div></div>
+   <div class="box"><h2>Riwayat terakhir</h2>${db.trx.slice(-20).reverse().map(t=>`<div class="trx"><div class="trx-info"><b>${esc(t.no)}</b>${t.cust?` • ${esc(t.cust)}`:''}<br>${rp(t.total)} (${esc(t.pay||'Tunai')}) • ${esc(t.order||'Take Away')}${t.custWa?`<br><small>WA: ${esc(t.custWa)}</small>`:''}</div><div class="trx-acts">${btn('wa','Kirim WA',t.no,'wa')}${btn('pdf','E-Struk',t.no)}${btn('re','Cetak Offline',t.no)}</div></div>`).join('')||'Belum ada transaksi.'}</div>`;
   }
   if(tab==='produk'){const p=db.products.find(p=>p.id===edit)||{};h+=`<form class="box" data-f="prod"><h2>${p.id?'Edit':'Tambah'} produk</h2>${field('name','Nama produk',p.name,'required maxlength="40"')}${field('price','Harga',p.price,'type="number" min="1" max="100000000" step="1" required')}${field('cat','Kategori',p.cat,'required maxlength="30"')}<button>Simpan produk</button></form>
   <div class="box">${db.products.map(p=>`<div class="row"><span>${esc(p.name)}<br>${esc(p.cat)}, ${rp(p.price)}</span>${btn('edit','Edit',p.id)}${btn('del','Hapus',p.id)}</div>`).join('')}</div>`}
   if(tab==='profil')h+=`<form class="box" data-f="shop"><h2>Toko & Struk</h2>${field('name','Nama toko',s.name,'required maxlength="32"')}${field('address','Alamat',s.address,'maxlength="120"')}${field('wa','WhatsApp',s.wa,'type="tel" pattern="[0-9+ \\-]{0,20}" placeholder="08xxxxxxxxxx"')}${field('ig','Instagram',s.ig||'','maxlength="40" placeholder="@namatoko"')}
   <label>Pesan penutup struk<textarea name="footer" maxlength="160">${esc(s.footer??DEF_FOOT)}</textarea></label>
-  <label class="chk"><input type="checkbox" name="qrPdf" ${s.qrPdf!==false?'checked':''}> Cetak QR E-Struk (PDF) di bawah struk</label>
   <label>Admin bertugas<select name="admin">${['Anis','Didit'].map(a=>`<option ${a===admin?'selected':''}>${a}</option>`).join('')}</select></label>${field('idle','Kunci otomatis (menit)',s.idle,'type="number" min="1" max="60" required')}<button>Simpan profil</button></form>
-  <div class="box"><h2>Logo struk</h2>${s.logo?`<img src="${esc(s.logo)}" alt="Logo toko" id="preview" class="logo-prev"><br>${btn('nologo','Hapus logo')}`:''}${s.logo&&!s.logoSrc?'<p>Unggah ulang logo agar bisa diperbesar dan ditajamkan.</p>':''}
+  <div class="box"><h2>Logo struk</h2>${!s.noLogo&&s.logo?`<img src="${esc(s.logo)}" alt="Logo toko" id="preview" class="logo-prev"><div class="wrap">${btn('nologo','Hapus logo')}${s.logoSrc?btn('deflogo','Pakai logo bawaan'):''}</div>`:`<div class="wrap">${btn('deflogo','Pakai logo bawaan (Roti 93)')}</div>`}
   <label>Mode kualitas logo<select id="logoMode"><option value="sharp" ${s.logoMode!=='dither'?'selected':''}>Tegas (Logo/Teks - paling tajam)</option><option value="dither" ${s.logoMode==='dither'?'selected':''}>Halus / Dithering (Gambar/Gradasi)</option></select></label>
   ${[['logoW','Ukuran Lebar Logo',200,384,8,s.logoW||384,'px'],['logoT','Ketebalan hitam (geser kanan: lebih tebal)',60,220,5,s.logoT||150,'']].map(([n,l,a,b,st,v,u])=>`<label>${l}: <output id="${n}Out">${v}${u}</output><input type="range" id="${n}" min="${a}" max="${b}" step="${st}" value="${v}" data-u="${u}"></label>`).join('')}
   <label>Unggah gambar (disarankan background putih/transparan)<input type="file" id="logo" accept="image/png,image/jpeg,image/webp"></label></div>
@@ -124,6 +179,49 @@ function render(){
  if(tab==='kasir'&&$('#paid'))changeText();
 }
 
+async function openGatt(dev){
+ const u=x=>`0000${x}-0000-1000-8000-00805f9b34fb`;
+ const direct=[
+  [u('18f0'),u('2af1')],
+  ['49535343-fe7d-4ae5-8fa9-9fafd205e455','49535343-8841-43f4-a8d4-ecbe34729bb3'],
+  ['e7810a71-73ae-499d-8c15-faa9aef0c3f2','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'],
+  [u('ff00'),u('ff02')],
+  [u('ffe0'),u('ffe1')],
+  [u('fff0'),u('fff2')],
+  ['6e400001-b5a3-f393-e0a9-e50e24dcca9e','6e400002-b5a3-f393-e0a9-e50e24dcca9e']
+ ];
+ const g=await withTimeout(dev.gatt.connect(),12000,'Waktu koneksi habis. Matikan/nyalakan Bluetooth HP & printer.');
+ let pick=null;
+ // 1) Jalur cepat: langsung tembak UUID printer Putian/MPT-II tanpa scan semua service
+ for(const[su,cu]of direct){
+  try{
+   const sv=await withTimeout(g.getPrimaryService(su),8000,'timeout');
+   try{
+    const c=await withTimeout(sv.getCharacteristic(cu),4000,'timeout');
+    if(c&&(c.properties.write||c.properties.writeWithoutResponse)){pick=c;break}
+   }catch{}
+   const cs=await withTimeout(sv.getCharacteristics(),4000,'timeout');
+   const w=cs.filter(c=>c.properties.write||c.properties.writeWithoutResponse);
+   if(w.length){pick=w.find(c=>c.properties.write)||w[0];break}
+  }catch{}
+ }
+ // 2) Jalur cadangan: baca semua service dengan timeout longgar (15 detik)
+ if(!pick){
+  const svList=await withTimeout(g.getPrimaryServices(),15000,'Layanan BLE tidak terbaca. Unpair printer di pengaturan Bluetooth HP lalu matikan/nyalakan Bluetooth HP, atau pakai mode RawBT.');
+  for(const sv of svList){
+   try{
+    const cs=await withTimeout(sv.getCharacteristics(),5000,'timeout');
+    const w=cs.filter(c=>c.properties.write||c.properties.writeWithoutResponse);
+    if(w.length){pick=w.find(c=>c.properties.write)||w[0];break}
+   }catch{}
+  }
+ }
+ if(!pick){try{g.disconnect()}catch{}throw Error('Printer tidak membuka jalur cetak BLE. Gunakan mode RawBT di menu Profil.')}
+ chr=pick;btDev=dev;
+ dev.ongattserverdisconnected=()=>{chr=null;document.querySelectorAll('[data-a="bt"]').forEach(b=>b.textContent='Hubungkan printer');toast('Printer terputus.')};
+ return chr;
+}
+
 async function connect(){
  if(!navigator.bluetooth)return toast('Web Bluetooth tidak didukung browser ini.');
  if(chr&&btDev?.gatt?.connected){
@@ -134,44 +232,20 @@ async function connect(){
   return;
  }
  if(btDev?.gatt?.connected){try{btDev.gatt.disconnect()}catch{}}
- chr=null;btDev=null;
+ chr=null;
  const u=x=>`0000${x}-0000-1000-8000-00805f9b34fb`;
  const services=[
   ...['18f0','ff00','ff80','ffe0','ffe5','fff0','fee7','ae30','af30'].map(u),
   '49535343-fe7d-4ae5-8fa9-9fafd205e455','e7810a71-73ae-499d-8c15-faa9aef0c3f2','6e400001-b5a3-f393-e0a9-e50e24dcca9e'
  ];
  const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:services});
- toast('Menghubungkan ke printer...');
- let g=null;
+ toast(`Menghubungkan ke ${dev.name||'printer'}...`);
  try{
-  g=await withTimeout(dev.gatt.connect(),8000,'Waktu koneksi habis. Matikan lalu nyalakan ulang printer.');
-  await sleep(250);
-  const svList=await withTimeout(g.getPrimaryServices(),6000,'Gagal membaca layanan printer. Restart printer lalu coba lagi.');
-  const order=['18f0','49535343','e7810a71','ff00','ffe0','fff0','6e400001'];
-  svList.sort((a,b)=>{
-   const ia=order.findIndex(k=>a.uuid.toLowerCase().includes(k));
-   const ib=order.findIndex(k=>b.uuid.toLowerCase().includes(k));
-   return(ia<0?99:ia)-(ib<0?99:ib);
-  });
-  let pick=null;
-  // Berhenti langsung di layanan pertama yang punya jalur tulis agar tidak macet membaca layanan lain
-  for(const sv of svList){
-   try{
-    const cs=await withTimeout(sv.getCharacteristics(),3000,'timeout');
-    const writable=cs.filter(c=>c.properties.write||c.properties.writeWithoutResponse);
-    if(writable.length){
-     pick=writable.find(c=>c.properties.write)||writable[0];
-     break;
-    }
-   }catch{}
-  }
-  if(!pick){try{g.disconnect()}catch{}throw Error('Perangkat ini tidak bisa menerima data cetak BLE.')}
-  chr=pick;btDev=dev;
-  dev.ongattserverdisconnected=()=>{chr=null;btDev=null;document.querySelectorAll('[data-a="bt"]').forEach(b=>b.textContent='Hubungkan printer');toast('Printer terputus.')};
-  toast('Printer terhubung.');
+  await openGatt(dev);
+  toast(`Terhubung ke ${dev.name||'printer'}.`);
  }catch(e){
   try{if(dev.gatt?.connected)dev.gatt.disconnect()}catch{}
-  chr=null;btDev=null;
+  chr=null;
   throw e;
  }
 }
@@ -196,9 +270,10 @@ async function trimLogo(file){
 }
 
 async function makeLogo(){
- const s=db.shop;if(!s.logoSrc)return;
- const img=new Image();img.src=s.logoSrc;await img.decode();
- let w=s.logoW||384,h=Math.round(w*img.height/img.width);
+ const s=db.shop;
+ if(s.noLogo){s.logo='';return}
+ const img=new Image();img.src=s.logoSrc||DEF_LOGO;await img.decode();
+ let w=s.logoW||368,h=Math.round(w*img.height/img.width);
  if(h>440){w=Math.max(8,Math.floor(440*img.width/img.height/8)*8);h=Math.round(w*img.height/img.width)}
  const[c,x]=canvas(w,Math.max(1,h));x.drawImage(img,0,0,c.width,c.height);
  const p=x.getImageData(0,0,c.width,c.height),d=p.data,W=c.width,H=c.height;
@@ -248,16 +323,6 @@ async function rasterStrips(){
  return imgToStrips(x.getImageData(0,0,384,c.height).data,c.height);
 }
 
-function qrStrips(text){
- if(typeof window.makeQR!=='function')return[];
- const qr=window.makeQR(text);if(!qr)return[];
- const n=qr.size,scale=Math.max(2,Math.min(5,Math.floor(336/n))),px=n*scale,offX=Math.floor((384-px)/2),padY=8,H=px+padY*2;
- const[c,x]=canvas(384,H);
- x.fillStyle='#000';
- for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(qr.mat[r][k])x.fillRect(offX+k*scale,padY+r*scale,scale,scale);
- return imgToStrips(x.getImageData(0,0,384,H).data,H);
-}
-
 async function writeBLE(bytes){
  let i=0,step=100,useResp=!!chr?.properties?.write;
  while(i<bytes.length){
@@ -301,11 +366,13 @@ function wrapText(str,w){
 
 async function print(t){
  const s=db.shop,chunks=[new Uint8Array([27,64,27,97,1])];
- if(s.logo){
-  await makeLogo();
-  chunks.push(new Uint8Array([27,51,0]));
-  for(const st of await rasterStrips())chunks.push(st);
-  chunks.push(new Uint8Array([27,50,10]));
+ if(!s.noLogo){
+  await makeLogo().catch(()=>{});
+  if(s.logo){
+   chunks.push(new Uint8Array([27,51,0]));
+   for(const st of await rasterStrips())chunks.push(st);
+   chunks.push(new Uint8Array([27,50,10]));
+  }
  }
  const text=[];
  const clean=x=>String(x).normalize('NFKD').replace(/[^\x20-\x7e]/g,'');
@@ -376,33 +443,16 @@ async function print(t){
   text.push(27,97,1);
   for(const l of wrapText(foot,32))line(l);
   text.push(27,97,0);
-  sep();
  }
 
  // Kontak Bawah (WhatsApp & Instagram saja, titik dua sejajar)
  if(s.wa||s.ig){
+  if(foot)sep();
   if(s.wa)kv('WhatsApp',s.wa);
   if(s.ig)kv('Instagram',s.ig);
-  sep();
  }
 
- // QR E-Struk PDF di bagian paling bawah
- const useQr=s.qrPdf!==false;
- if(useQr){
-  text.push(27,97,1);
-  line('Scan untuk E-Struk (PDF)');
- }
- chunks.push(new Uint8Array(text));
-
- if(useQr){
-  const qrs=qrStrips(strukUrl(t));
-  if(qrs.length){
-   chunks.push(new Uint8Array([27,97,1,27,51,0]));
-   for(const st of qrs)chunks.push(st);
-   chunks.push(new Uint8Array([27,50]));
-  }
- }
- chunks.push(new Uint8Array([10,10,10]));
+ chunks.push(new Uint8Array(text),new Uint8Array([10,10,10]));
 
  if(s.printMode==='rawbt'){
   const len=chunks.reduce((a,b)=>a+b.length,0),all=new Uint8Array(len);
@@ -410,6 +460,7 @@ async function print(t){
   location.href='rawbt:base64,'+b64(all);
   return;
  }
+ if(!chr&&btDev){toast('Menyambung ulang printer...');await openGatt(btDev)}
  toast('Mengirim data ke printer...');
  for(const c of chunks){
   await writeBLE(c);
@@ -418,23 +469,26 @@ async function print(t){
  toast('Struk berhasil dicetak.');
 }
 
-async function pay(){
+async function pay(mode='offline'){
  const sum=total(),isRaw=db.shop.printMode==='rawbt',isCash=draft.pay!=='Non Tunai';
  const paid=isCash?Number(draft.paid):sum;
  if(!sum)return toast('Keranjang masih kosong.');
  if(isCash&&(!Number.isSafeInteger(paid)||paid<sum))return toast('Uang bayar kurang.');
- if(!isRaw&&!chr&&!confirm('Printer belum terhubung. Simpan transaksi tanpa cetak?'))return;
+ if(mode==='offline'&&!isRaw&&!chr&&!btDev&&!confirm('Printer belum terhubung. Simpan transaksi tanpa cetak?'))return;
  const now=new Date(),day=now.toLocaleDateString('sv').replaceAll('-','');
  db.seq[day]=(db.seq[day]||0)+1;
  const t={
   no:`R93-${day}-${String(db.seq[day]).padStart(3,'0')}`,at:now.getTime(),admin,
-  cust:draft.cust.trim(),order:draft.order||'Take Away',pay:draft.pay||'Tunai',
+  cust:draft.cust.trim(),custWa:draft.custWa.trim(),order:draft.order||'Take Away',pay:draft.pay||'Tunai',
   items:items().map(({name,price,q})=>({name,price,q})),total:sum,paid
  };
+ if(mode==='estruk')window.open(strukUrl(t),'_blank','noopener');
  db.trx.push(t);await save();
- cart={};draft={cust:'',order:'Take Away',pay:'Tunai',paid:''};render();
- toast(isCash?`Tersimpan. Kembalian ${rp(paid-sum)}`:'Tersimpan (Non Tunai).');
- if(isRaw||chr)await print(t);
+ cart={};draft={cust:'',custWa:'',order:'Take Away',pay:'Tunai',paid:''};render();
+ toast(mode==='estruk'
+  ?(isCash?`E-Struk dibuka. Kembalian ${rp(paid-sum)}`:'E-Struk dibuka (Non Tunai).')
+  :(isCash?`Tersimpan. Kembalian ${rp(paid-sum)}`:'Tersimpan (Non Tunai).'));
+ if(mode==='offline'&&(isRaw||chr||btDev))await print(t);
 }
 
 document.addEventListener('click',async e=>{
@@ -449,21 +503,24 @@ document.addEventListener('click',async e=>{
   if(a==='edit'){edit=id;render();scrollTo(0,0)}
   if(a==='del'&&confirm('Hapus produk ini?')){db.products=db.products.filter(p=>p.id!==id);delete cart[id];await save();render()}
   if(a==='bt'){await connect();render()}
-  if(a==='pay')await pay();
+  if(a==='pay')await pay('offline');
+  if(a==='paye')await pay('estruk');
+  if(a==='wa')await sendWa(db.trx.find(x=>x.no===id));
   if(a==='pdf'){
    const t=db.trx.find(x=>x.no===id);
    if(t)window.open(strukUrl(t),'_blank','noopener');
   }
   if(a==='re'||a==='test'){
-   if(db.shop.printMode!=='rawbt'&&!chr)toast('Hubungkan printer dulu.');
+   if(db.shop.printMode!=='rawbt'&&!chr&&!btDev)toast('Hubungkan printer dulu.');
    else await print(a==='re'?db.trx.find(t=>t.no===id):{no:'R93-TEST-001',at:Date.now(),admin,cust:'Pelanggan Tes',order:'Take Away',pay:'Tunai',items:[{name:'Roti Cokelat',q:2,price:8000},{name:'Roti Keju',q:1,price:9000}],total:25000,paid:50000});
   }
-  if(a==='nologo'){db.shop.logo=db.shop.logoSrc='';await save();render()}
+  if(a==='nologo'){db.shop.noLogo=true;db.shop.logo=db.shop.logoSrc='';await save();render()}
+  if(a==='deflogo'){db.shop.noLogo=false;db.shop.logoSrc='';await makeLogo();await save();render()}
   if(a==='export'&&confirm('File backup TIDAK terenkripsi dan berisi data toko. Simpan secara pribadi. Lanjutkan?')){
    const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify({app:'roti93',db})],{type:'application/json'}));
    l.download=`backup-roti93-${new Date().toLocaleDateString('sv')}.json`;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),1000);
   }
- }catch(err){toast(`${a==='bt'?'Koneksi gagal':['pay','re','test'].includes(a)?'Cetak gagal':'Gagal'}: ${err.message}${a==='pay'&&!total()?' (transaksi tersimpan, cetak ulang dari Riwayat)':''}`)}
+ }catch(err){toast(`${a==='bt'?'Koneksi gagal':['pay','paye','re','test'].includes(a)?'Cetak gagal':'Gagal'}: ${err.message}${(a==='pay'||a==='paye')&&!total()?' (transaksi tersimpan, cetak ulang dari Riwayat)':''}`)}
  finally{busy=false}
 });
 function changeText(){const el=$('#paid'),ch=$('#change');if(!el||!ch)return;const p=Number(el.value),c=p-total();ch.textContent=!p?'Kembalian: -':c<0?'Kurang '+rp(-c):'Kembalian: '+rp(c)}
@@ -471,6 +528,7 @@ document.addEventListener('input',async e=>{
  const el=e.target;
  if(el.id==='paid'){draft.paid=el.value;changeText();return}
  if(el.id==='cust'){draft.cust=el.value;return}
+ if(el.id==='custWa'){draft.custWa=el.value;return}
  if(el.type!=='range')return;
  db.shop[el.id]=Number(el.value);$('#'+el.id+'Out').textContent=el.value+el.dataset.u;
  await makeLogo();if($('#preview'))$('#preview').src=db.shop.logo;
@@ -489,7 +547,7 @@ document.addEventListener('submit',async e=>{
    admin=d.admin;
    Object.assign(db.shop,{
     name:d.name.trim(),address:d.address.trim(),wa:d.wa.trim(),ig:(d.ig||'').trim(),
-    footer:(d.footer||'').trim(),qrPdf:fd.has('qrPdf'),idle:Number(d.idle)
+    footer:(d.footer||'').trim(),idle:Number(d.idle)
    });
    await save();
   }
@@ -510,6 +568,8 @@ function valid(x){
  &&(x.shop.ig===undefined||str(x.shop.ig,40))
  &&(x.shop.footer===undefined||str(x.shop.footer,160))
  &&(x.shop.qrPdf===undefined||typeof x.shop.qrPdf==='boolean')
+ &&(x.shop.noLogo===undefined||typeof x.shop.noLogo==='boolean')
+ &&(x.shop.logoVer===undefined||num(x.shop.logoVer))
  &&str(x.shop.logo,300000)&&(!x.shop.logo||x.shop.logo.startsWith('data:image/png;base64,'))
  &&(!x.shop.logoSrc||str(x.shop.logoSrc,1500000)&&x.shop.logoSrc.startsWith('data:image/png;base64,'))
  &&['logoW','logoT'].every(k=>x.shop[k]===undefined||num(x.shop[k])&&x.shop[k]<=384&&(k!=='logoW'||x.shop[k]>=200&&x.shop[k]%8===0))
@@ -517,7 +577,7 @@ function valid(x){
  &&(!x.shop.printMode||['ble','rawbt'].includes(x.shop.printMode))
  &&Array.isArray(x.products)&&x.products.every(p=>item(p)&&str(p.id,40)&&str(p.cat,30))
  &&x.seq&&Object.values(x.seq).every(num)
- &&Array.isArray(x.trx)&&x.trx.every(t=>t&&str(t.no,30)&&str(t.admin,10)&&num(t.at)&&num(t.total)&&num(t.paid)&&(t.cust===undefined||str(t.cust,32))&&(t.order===undefined||str(t.order,20))&&(t.pay===undefined||str(t.pay,20))&&Array.isArray(t.items)&&t.items.every(i=>item(i)&&num(i.q)));
+ &&Array.isArray(x.trx)&&x.trx.every(t=>t&&str(t.no,30)&&str(t.admin,10)&&num(t.at)&&num(t.total)&&num(t.paid)&&(t.cust===undefined||str(t.cust,32))&&(t.custWa===undefined||str(t.custWa,20))&&(t.order===undefined||str(t.order,20))&&(t.pay===undefined||str(t.pay,20))&&Array.isArray(t.items)&&t.items.every(i=>item(i)&&num(i.q)));
 }
 document.addEventListener('change',async e=>{
  const el=e.target;
@@ -528,14 +588,14 @@ document.addEventListener('change',async e=>{
  try{
   if(el.id==='logo'){
    if(file.size>5e6)throw Error();
-   db.shop.logoSrc=await trimLogo(file);await makeLogo();
+   db.shop.noLogo=false;db.shop.logoSrc=await trimLogo(file);await makeLogo();
   }else if(el.id==='restore'){
    if(file.size>5e6)throw Error();
    const j=JSON.parse(await file.text());
    if(j.app!=='roti93'||!valid(j.db))throw Error();
    if(!confirm('Ganti SEMUA data saat ini dengan isi backup?'))return;
    for(const[k,v]of Object.entries(db.seq))j.db.seq[k]=Math.max(v,j.db.seq[k]||0);
-   db={...j.db,must:false};migrateShop();cart={};
+   db={...j.db,must:false};migrateShop();if(!db.shop.noLogo&&!db.shop.logo)await makeLogo().catch(()=>{});cart={};
   }else return;
   await save();render();toast('Berhasil.');
  }catch{toast('File tidak valid atau terlalu besar.')}

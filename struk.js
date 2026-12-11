@@ -26,7 +26,7 @@ try{
  document.title=`Struk ${no} - ${name}`;
 
  paper.innerHTML=`
-  <img src="./icon-192.png" alt="" class="logo">
+  <img src="./logo-struk.png" alt="Logo" class="logo">
   <h1 class="shop">${esc(name)}</h1>
   ${addr?`<p class="addr">${esc(addr)}</p>`:''}
   <hr>
