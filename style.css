@@ -74,3 +74,10 @@ button.wa{background:#1b873f;color:#fff}
 .trx-info small{color:#555}
 .trx-acts{display:flex;flex-wrap:wrap;gap:6px}
 .trx-acts button{padding:7px 10px;font-size:.9rem}
+button.danger{background:#fbe9e7;color:#b71c1c}
+.trx-hd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.trx-hd h2{margin:0;display:flex;align-items:center;gap:6px}
+.trx-hd-acts{display:flex;flex-wrap:wrap;gap:6px}
+.trx-hd-acts button{padding:6px 10px;font-size:.85rem}
+.trx-more{margin-top:10px}
+.trx-more button{width:100%;font-size:.9rem}

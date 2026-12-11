@@ -2,7 +2,7 @@
 const DATA_KEY='roti93.data',OLD_KEY='roti93.vault',$=s=>document.querySelector(s),enc=new TextEncoder();
 const DEF_FOOT='Terima kasih! Jangan lupa untuk kembali menikmati roti kami ya.';
 const DEF_LOGO='./logo-struk.png';
-const ADMINS=['Anis','Didit'];
+const ADMINS=['Anis','Didit','Crew 93'];
 const ORDERS=['Take Away','Delivery','Pre-Order'];
 const MONTHS=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 const rp=n=>'Rp'+Number(n).toLocaleString('id-ID');
@@ -16,7 +16,7 @@ const withTimeout=(p,ms,msg)=>{let id;return Promise.race([p,new Promise((_,rej)
 const catKey=c=>(String(c||'Lainnya').trim()||'Lainnya').toLowerCase();
 const catLabel=c=>{const t=String(c||'Lainnya').trim()||'Lainnya';return t===t.toLowerCase()?t.replace(/\b\w/g,m=>m.toUpperCase()):t};
 
-let db,admin='Anis',cart={},tab='kasir',catFilter='all',edit=null,chr=null,btDev=null,timer,busy=false;
+let db,admin='Anis',cart={},tab='kasir',catFilter='all',trxMini=false,trxAll=false,edit=null,chr=null,btDev=null,timer,busy=false;
 let draft={cust:'',custWa:'',order:'Take Away',pay:'Tunai',paid:''};
 const toast=m=>{$('#toast').textContent=m;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',4500)};
 
@@ -175,7 +175,17 @@ function render(){
    ${shown.map(g=>`<section class="cat-sec cat-${catColor(g.key)}"><div class="cat-hd"><h3>Pilih ${esc(g.label)}</h3><span class="cat-cnt">${g.items.length} menu</span></div><div class="grid">${g.items.map(p=>btn('add',`${esc(p.name)}<br><b>${rp(p.price)}</b>`,p.id,'')).join('')}</div></section>`).join('')}`;
 
   h+=`<div class="col"><div class="box">${prodHtml}</div>
-  <div class="box"><h2>Riwayat terakhir</h2>${db.trx.slice(-20).reverse().map(t=>`<div class="trx"><div class="trx-info"><b>${esc(t.no)}</b>${t.cust?` • ${esc(t.cust)}`:''}<br>${rp(t.total)} (${esc(t.pay||'Tunai')}) • ${esc(t.order||'Take Away')}${t.custWa?`<br><small>WA: ${esc(t.custWa)}</small>`:''}</div><div class="trx-acts">${btn('wa','Kirim WA',t.no,'wa')}${btn('pdf','E-Struk',t.no)}${btn('re','Cetak Offline',t.no)}</div></div>`).join('')||'Belum ada transaksi.'}</div></div>
+  ${(()=>{
+   const rev=db.trx.slice().reverse(),cnt=rev.length,trxSum=rev.reduce((a,t)=>a+t.total,0);
+   const shownTrx=trxAll?rev:rev.slice(0,3);
+   const body=trxMini
+    ?(cnt?`<p class="hint">Ringkasan: <b>${cnt} transaksi</b> • Total <b>${rp(trxSum)}</b></p>`:'<p class="hint">Belum ada transaksi.</p>')
+    :(cnt
+     ?shownTrx.map(t=>`<div class="trx"><div class="trx-info"><b>${esc(t.no)}</b>${t.cust?` • ${esc(t.cust)}`:''}<br>${rp(t.total)} (${esc(t.pay||'Tunai')}) • ${esc(t.order||'Take Away')}${t.custWa?`<br><small>WA: ${esc(t.custWa)}</small>`:''}</div><div class="trx-acts">${btn('wa','Kirim WA',t.no,'wa')}${btn('pdf','E-Struk',t.no)}${btn('re','Cetak Offline',t.no)}${btn('deltrx','Hapus',t.no,'danger')}</div></div>`).join('')
+      +(cnt>3?`<div class="trx-more">${btn('trxall',trxAll?'Ringkaskan (3 terbaru)':`Tampilkan semua (${cnt} transaksi)`)}</div>`:'')
+     :'<p class="hint">Belum ada transaksi.</p>');
+   return`<div class="box"><div class="trx-hd"><h2>Riwayat order <span class="cat-cnt">${cnt}</span></h2><div class="trx-hd-acts">${!trxMini&&cnt>3?btn('trxall',trxAll?'Ringkaskan':'Semua'):''}${btn('trxmini',trxMini?'Buka':'Kecilkan')}${!trxMini&&cnt?btn('cleartrx','Hapus semua','','danger'):''}</div></div>${body}</div>`;
+  })()}</div>
   <div class="box"><h2>Keranjang</h2>${items().map(i=>`<div class="row"><span>${esc(i.name)}<br>${rp(i.price*i.q)}</span>${btn('dec','−',i.id)}<b>${i.q}</b>${btn('add','+',i.id)}</div>`).join('')||'<p>Ketuk produk untuk menambahkan.</p>'}
   <p class="total">Total: ${rp(total())}</p>
   <label>Nama pelanggan (opsional)<input id="cust" maxlength="32" placeholder="Kosongkan jika tidak perlu" value="${esc(draft.cust)}"></label>
@@ -547,6 +557,10 @@ document.addEventListener('click',async e=>{
   if(a==='paymode'){draft.pay=id;render()}
   if(a==='edit'){edit=id;render();scrollTo(0,0)}
   if(a==='del'&&confirm('Hapus produk ini?')){db.products=db.products.filter(p=>p.id!==id);delete cart[id];await save();render()}
+  if(a==='trxmini'){trxMini=!trxMini;render()}
+  if(a==='trxall'){trxAll=!trxAll;render()}
+  if(a==='deltrx'&&confirm(`Hapus riwayat transaksi ${id}?`)){db.trx=db.trx.filter(t=>t.no!==id);if(db.trx.length<=3)trxAll=false;await save();render();toast('Riwayat transaksi dihapus.')}
+  if(a==='cleartrx'&&confirm(`Hapus SEMUA riwayat pembelian (${db.trx.length} transaksi)?`)){db.trx=[];trxAll=false;await save();render();toast('Semua riwayat pembelian dihapus.')}
   if(a==='bt'){await connect();render()}
   if(a==='pay')await pay('offline');
   if(a==='paye')await pay('estruk');
@@ -622,7 +636,7 @@ function valid(x){
  &&(!x.shop.printMode||['ble','rawbt'].includes(x.shop.printMode))
  &&Array.isArray(x.products)&&x.products.every(p=>item(p)&&str(p.id,40)&&str(p.cat,30))
  &&x.seq&&Object.values(x.seq).every(num)
- &&Array.isArray(x.trx)&&x.trx.every(t=>t&&str(t.no,30)&&str(t.admin,10)&&num(t.at)&&num(t.total)&&num(t.paid)&&(t.cust===undefined||str(t.cust,32))&&(t.custWa===undefined||str(t.custWa,20))&&(t.order===undefined||str(t.order,20))&&(t.pay===undefined||str(t.pay,20))&&Array.isArray(t.items)&&t.items.every(i=>item(i)&&num(i.q)));
+ &&Array.isArray(x.trx)&&x.trx.every(t=>t&&str(t.no,30)&&str(t.admin,20)&&num(t.at)&&num(t.total)&&num(t.paid)&&(t.cust===undefined||str(t.cust,32))&&(t.custWa===undefined||str(t.custWa,20))&&(t.order===undefined||str(t.order,20))&&(t.pay===undefined||str(t.pay,20))&&Array.isArray(t.items)&&t.items.every(i=>item(i)&&num(i.q)));
 }
 
 document.addEventListener('change',async e=>{
