@@ -69,7 +69,7 @@ function render(){
   if(tab==='profil')h+=`<form class="box" data-f="shop"><h2>Toko</h2>${field('name','Nama toko',s.name,'required maxlength="32"')}${field('address','Alamat',s.address,'maxlength="120"')}${field('wa','Nomor WhatsApp',s.wa,'type="tel" pattern="[0-9+ \\-]{0,20}"')}
   <label>Admin bertugas<select name="admin">${['Anis','Didit'].map(a=>`<option ${a===admin?'selected':''}>${a}</option>`).join('')}</select></label>${field('idle','Kunci otomatis (menit)',s.idle,'type="number" min="1" max="60" required')}<button>Simpan profil</button></form>
   <div class="box"><h2>Logo struk</h2>${s.logo?`<img src="${esc(s.logo)}" alt="Logo toko" id="preview" style="max-width:100%;border:1px dashed #999"><br>${btn('nologo','Hapus logo')}`:''}${s.logo&&!s.logoSrc?'<p>Unggah ulang logo lama agar bisa dipotong dan diperbesar.</p>':''}${[['logoW','Ukuran Lebar Logo',200,384,8,s.logoW||368,'px'],['logoT','Kontras hitam-putih (geser kanan: lebih tebal)',60,220,5,s.logoT||150,'']].map(([n,l,a,b,st,v,u])=>`<label>${l}: <output id="${n}Out">${v}${u}</output><input type="range" id="${n}" min="${a}" max="${b}" step="${st}" value="${v}" data-u="${u}"></label>`).join('')}<label>Unggah gambar<input type="file" id="logo" accept="image/png,image/jpeg,image/webp"></label></div>
-  ${pinForm()}<div class="box"><h2>Printer dan data</h2>${navigator.bluetooth?'':'<p>Browser ini tidak mendukung Web Bluetooth. Gunakan Chrome di Android atau laptop.</p>'}<div class="wrap">${btn('bt','Hubungkan printer')}${btn('test','Test Print')}${btn('export','Backup Data (Export JSON)')}</div><label>Restore Data (Import JSON)<input type="file" id="restore" accept=".json,application/json"></label></div>`;
+  ${pinForm()}<div class="box"><h2>Printer dan data</h2>${navigator.bluetooth?'':'<p>Browser ini tidak mendukung Web Bluetooth. Gunakan Chrome di Android atau laptop.</p>'}<div class="wrap">${btn('bt',chr?'Printer terhubung':'Hubungkan printer')}${btn('test','Test Print')}${btn('export','Backup Data (Export JSON)')}</div><label>Restore Data (Import JSON)<input type="file" id="restore" accept=".json,application/json"></label></div>`;
   h+='</main>';
  }
  $('#app').innerHTML=`<header><b>${esc(s.name)}</b><span>${esc(admin)}</span>${btn('lock','Kunci Aplikasi')}</header>${h}`;
@@ -80,10 +80,16 @@ async function connect(){
  const u=x=>`0000${x}-0000-1000-8000-00805f9b34fb`;
  const services=[...['18f0','ff00','ff80','ffe0','ffe5','fff0','fee7','ae30','af30'].map(u),'49535343-fe7d-4ae5-8fa9-9fafd205e455','e7810a71-73ae-499d-8c15-faa9aef0c3f2','6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
  const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:services});
+ chr=null;
  const g=await dev.gatt.connect();
+ const found=[];
  for(const sv of await g.getPrimaryServices())for(const c of await sv.getCharacteristics())
-  if(c.properties.write||c.properties.writeWithoutResponse){chr=c;dev.addEventListener('gattserverdisconnected',()=>chr=null);toast('Printer terhubung.');return}
- g.disconnect();toast('Perangkat ini tidak bisa menerima data cetak.');
+  if(c.properties.write||c.properties.writeWithoutResponse)found.push(c);
+ const pick=found.find(c=>c.properties.writeWithoutResponse)||found[0];
+ if(!pick){g.disconnect();throw Error('Perangkat ini tidak bisa menerima data cetak.')}
+ chr=pick;
+ dev.ongattserverdisconnected=()=>{chr=null;document.querySelectorAll('[data-a="bt"]').forEach(b=>b.textContent='Hubungkan printer');toast('Printer terputus.')};
+ toast('Printer terhubung.');
 }
 const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,w,h);x.imageSmoothingQuality='high';return[c,x]};
 const lum=(d,i)=>.299*d[i]+.587*d[i+1]+.114*d[i+2];
@@ -108,7 +114,7 @@ async function makeLogo(){
  const s=db.shop;if(!s.logoSrc)return;
  const img=new Image();img.src=s.logoSrc;await img.decode();
  let w=s.logoW||368,h=Math.round(w*img.height/img.width);
- if(h>600){w=Math.max(8,Math.floor(600*img.width/img.height/8)*8);h=Math.round(w*img.height/img.width)}
+ if(h>280){w=Math.max(8,Math.floor(280*img.width/img.height/8)*8);h=Math.round(w*img.height/img.width)}
  const[c,x]=canvas(w,Math.max(1,h));x.drawImage(img,0,0,c.width,c.height);
  const p=x.getImageData(0,0,c.width,c.height),limit=s.logoT||150;
  for(let i=0;i<p.data.length;i+=4)p.data.fill(lum(p.data,i)<limit?0:255,i,i+3);
@@ -125,17 +131,18 @@ async function print(t){
  const out=[27,64,27,97,1],s=db.shop;
  const line=(x='')=>out.push(...enc.encode(String(x).normalize('NFKD').replace(/[^\x20-\x7e]/g,'')),10);
  const lr=(a,b)=>line(a.length+b.length<32?a+' '.repeat(32-a.length-b.length)+b:a+'\n'.repeat(0)+' '+b);
- if(s.logo){for(const v of await raster())out.push(v);out.push(10)}
+ if(s.logo){await makeLogo();for(const v of await raster())out.push(v);out.push(10)}
  out.push(27,69,1);line(s.name);out.push(27,69,0);if(s.address)line(s.address);
  out.push(27,97,0);line('-'.repeat(32));line(t.no);line(new Date(t.at).toLocaleString('id-ID'));line('Admin: '+t.admin);line('-'.repeat(32));
  for(const i of t.items){line(i.name);lr(`${i.q} x ${rp(i.price)}`,rp(i.q*i.price))}
  line('-'.repeat(32));lr('TOTAL',rp(t.total));lr('Tunai',rp(t.paid));lr('Kembali',rp(t.paid-t.total));
  out.push(27,97,1);line();if(s.wa)line('WA: '+s.wa);line('Terima kasih!');out.push(10,10,10);
  const b=new Uint8Array(out);
- for(let i=0;i<b.length;i+=64){
-  const p=b.slice(i,i+64);
-  if(chr.properties.write)await chr.writeValueWithResponse(p);else await chr.writeValueWithoutResponse(p);
-  await new Promise(r=>setTimeout(r,20));
+ for(let i=0;i<b.length;i+=20){
+  const p=b.slice(i,i+20);
+  if(!chr)throw Error('Koneksi printer terputus.');
+  if(chr.properties.writeWithoutResponse)await chr.writeValueWithoutResponse(p);else await chr.writeValueWithResponse(p);
+  await new Promise(r=>setTimeout(r,25));
  }
 }
 async function pay(){
@@ -172,7 +179,7 @@ document.addEventListener('click',async e=>{
    const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify({app:'roti93',db})],{type:'application/json'}));
    l.download=`backup-roti93-${new Date().toLocaleDateString('sv')}.json`;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),1000);
   }
- }catch(err){toast(a==='bt'?'Koneksi printer dibatalkan atau gagal.':'Gagal. Periksa printer; transaksi tersimpan bisa dicetak ulang.')}
+ }catch(err){toast(`${a==='bt'?'Koneksi gagal':['pay','re','test'].includes(a)?'Cetak gagal':'Gagal'}: ${err.message}${a==='pay'&&!total()?' (transaksi tersimpan, cetak ulang dari Riwayat)':''}`)}
  busy=false;
 });
 function changeText(){const p=Number($('#paid').value),c=p-total();$('#change').textContent=!p?'Kembalian: -':c<0?'Kurang '+rp(-c):'Kembalian: '+rp(c)}
