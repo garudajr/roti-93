@@ -35,7 +35,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:10px;ba
 
 nav{display:flex;gap:6px;padding:8px;position:sticky;top:0;background:var(--bg);z-index:2}nav button{flex:1;background:#e9ebee;color:#222}nav button.on{background:var(--c);color:#fff}
 main{max-width:1000px;margin:auto;padding:8px;display:grid;gap:12px}
-@media(min-width:760px){main.two{grid-template-columns:1fr 1fr;align-items:start}}
+@media(min-width:760px){main.two{grid-template-columns:1fr 1fr;align-items:start}main.two .full{grid-column:1/-1}}
 .col{display:grid;gap:12px;min-width:0}
 .box{background:var(--s);border:1px solid var(--l);border-radius:12px;padding:14px;min-width:0}
 
@@ -81,3 +81,8 @@ button.danger{background:#fbe9e7;color:#b71c1c}
 .trx-hd-acts button{padding:6px 10px;font-size:.85rem}
 .trx-more{margin-top:10px}
 .trx-more button{width:100%;font-size:.9rem}
+.cash-quick{display:grid;gap:6px;margin:6px 0 8px}
+.exact-btn{width:100%;font-weight:600}
+.nom-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.nom-grid button{padding:8px 6px;font-size:.9rem}
+.cash-quick button.on{background:var(--c);color:#fff}

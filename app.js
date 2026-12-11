@@ -4,6 +4,7 @@ const DEF_FOOT='Terima kasih! Jangan lupa untuk kembali menikmati roti kami ya.'
 const DEF_LOGO='./logo-struk.png';
 const ADMINS=['Anis','Didit','Crew 93'];
 const ORDERS=['Take Away','Delivery','Pre-Order'];
+const CASH_NOMS=[5000,10000,20000,50000,100000,200000];
 const MONTHS=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 const rp=n=>'Rp'+Number(n).toLocaleString('id-ID');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -166,16 +167,18 @@ function render(){
  let h=`<nav>${[['kasir','Cetak struk'],['produk','Produk'],['profil','Profil']].map(([k,t])=>btn('tab',t,k,tab===k?'on':'')).join('')}</nav><main class="${tab==='profil'?'':'two'}">`;
 
  if(tab==='kasir'){
-  const isCash=draft.pay!=='Non Tunai';
+  const isCash=draft.pay!=='Non Tunai',sum=total(),paidNum=Number(draft.paid);
   const shown=catFilter==='all'?groups:groups.filter(g=>g.key===catFilter);
   const catColor=k=>groups.findIndex(g=>g.key===k)%5;
   const prodHtml=!groups.length
    ?'<p>Belum ada produk. Tambahkan dulu di tab <b>Produk</b>.</p>'
    :`${groups.length>1?`<div class="cat-bar">${btn('cat',`Semua (${db.products.length})`,'all',catFilter==='all'?'on':'alt')}${groups.map(g=>btn('cat',`${esc(g.label)} (${g.items.length})`,g.key,catFilter===g.key?'on':'alt')).join('')}</div>`:''}
    ${shown.map(g=>`<section class="cat-sec cat-${catColor(g.key)}"><div class="cat-hd"><h3>Pilih ${esc(g.label)}</h3><span class="cat-cnt">${g.items.length} menu</span></div><div class="grid">${g.items.map(p=>btn('add',`${esc(p.name)}<br><b>${rp(p.price)}</b>`,p.id,'')).join('')}</div></section>`).join('')}`;
-
-  h+=`<div class="col"><div class="box">${prodHtml}</div>
-  ${(()=>{
+  const cashBtns=`<div class="cash-quick">
+   ${btn('payexact',sum?`Uang Pas (${rp(sum)})`:'Uang Pas','',sum&&paidNum===sum?'on exact-btn':'alt exact-btn')}
+   <div class="nom-grid">${CASH_NOMS.map(n=>btn('paynom',rp(n),String(n),paidNum===n?'on':'alt')).join('')}</div>
+  </div>`;
+  const trxHtml=(()=>{
    const rev=db.trx.slice().reverse(),cnt=rev.length,trxSum=rev.reduce((a,t)=>a+t.total,0);
    const shownTrx=trxAll?rev:rev.slice(0,3);
    const body=trxMini
@@ -184,17 +187,20 @@ function render(){
      ?shownTrx.map(t=>`<div class="trx"><div class="trx-info"><b>${esc(t.no)}</b>${t.cust?` • ${esc(t.cust)}`:''}<br>${rp(t.total)} (${esc(t.pay||'Tunai')}) • ${esc(t.order||'Take Away')}${t.custWa?`<br><small>WA: ${esc(t.custWa)}</small>`:''}</div><div class="trx-acts">${btn('wa','Kirim WA',t.no,'wa')}${btn('pdf','E-Struk',t.no)}${btn('re','Cetak Offline',t.no)}${btn('deltrx','Hapus',t.no,'danger')}</div></div>`).join('')
       +(cnt>3?`<div class="trx-more">${btn('trxall',trxAll?'Ringkaskan (3 terbaru)':`Tampilkan semua (${cnt} transaksi)`)}</div>`:'')
      :'<p class="hint">Belum ada transaksi.</p>');
-   return`<div class="box"><div class="trx-hd"><h2>Riwayat order <span class="cat-cnt">${cnt}</span></h2><div class="trx-hd-acts">${!trxMini&&cnt>3?btn('trxall',trxAll?'Ringkaskan':'Semua'):''}${btn('trxmini',trxMini?'Buka':'Kecilkan')}${!trxMini&&cnt?btn('cleartrx','Hapus semua','','danger'):''}</div></div>${body}</div>`;
-  })()}</div>
+   return`<div class="box full"><div class="trx-hd"><h2>Riwayat order <span class="cat-cnt">${cnt}</span></h2><div class="trx-hd-acts">${!trxMini&&cnt>3?btn('trxall',trxAll?'Ringkaskan':'Semua'):''}${btn('trxmini',trxMini?'Buka':'Kecilkan')}${!trxMini&&cnt?btn('cleartrx','Hapus semua','','danger'):''}</div></div>${body}</div>`;
+  })();
+
+  h+=`<div class="box">${prodHtml}</div>
   <div class="box"><h2>Keranjang</h2>${items().map(i=>`<div class="row"><span>${esc(i.name)}<br>${rp(i.price*i.q)}</span>${btn('dec','−',i.id)}<b>${i.q}</b>${btn('add','+',i.id)}</div>`).join('')||'<p>Ketuk produk untuk menambahkan.</p>'}
-  <p class="total">Total: ${rp(total())}</p>
+  <p class="total">Total: ${rp(sum)}</p>
   <label>Nama pelanggan (opsional)<input id="cust" maxlength="32" placeholder="Kosongkan jika tidak perlu" value="${esc(draft.cust)}"></label>
   <label>No. WhatsApp pelanggan (opsional)<input id="custWa" type="tel" maxlength="20" placeholder="08xxxxxxxxxx (untuk kirim WA otomatis)" value="${esc(draft.custWa)}"></label>
   <label>Jenis pesanan</label><div class="seg">${ORDERS.map(o=>btn('order',o,o,draft.order===o?'on':'alt')).join('')}</div>
   <label>Metode pembayaran</label><div class="seg">${['Tunai','Non Tunai'].map(m=>btn('paymode',m,m,draft.pay===m?'on':'alt')).join('')}</div>
-  ${isCash?`<label>Uang bayar<input id="paid" type="number" min="0" inputmode="numeric" value="${esc(draft.paid)}"></label><p id="change">Kembalian: -</p>`:'<p class="hint">Pembayaran <b>Non Tunai</b> langsung tercatat lunas.</p>'}
+  ${isCash?`<label>Uang bayar<input id="paid" type="number" min="0" inputmode="numeric" placeholder="Ketik nominal atau pilih di bawah" value="${esc(draft.paid)}"></label>${cashBtns}<p id="change">Kembalian: -</p>`:'<p class="hint">Pembayaran <b>Non Tunai</b> langsung tercatat lunas.</p>'}
   ${isRaw?'':`<div class="bt-row">${btn('bt',chr?'Printer terhubung (Putuskan)':'Hubungkan Printer Bluetooth')}</div>`}
-  <div class="pay-acts">${btn('pay',isRaw?'Cetak Struk Offline (RawBT)':'Cetak Struk Offline','','')}${btn('paye','Cetak E-Struk','','sec')}</div></div>`;
+  <div class="pay-acts">${btn('pay',isRaw?'Cetak Struk Offline (RawBT)':'Cetak Struk Offline','','')}${btn('paye','Cetak E-Struk','','sec')}</div></div>
+  ${trxHtml}`;
  }
 
  if(tab==='produk'){
@@ -555,6 +561,8 @@ document.addEventListener('click',async e=>{
   if(a==='add'||a==='dec'){cart[id]=Math.min(999,(cart[id]||0)+(a==='add'?1:-1));if(cart[id]<1)delete cart[id];render()}
   if(a==='order'){draft.order=id;render()}
   if(a==='paymode'){draft.pay=id;render()}
+  if(a==='payexact'){const sum=total();if(!sum)toast('Keranjang masih kosong.');else{draft.paid=String(sum);render()}}
+  if(a==='paynom'){draft.paid=id;render()}
   if(a==='edit'){edit=id;render();scrollTo(0,0)}
   if(a==='del'&&confirm('Hapus produk ini?')){db.products=db.products.filter(p=>p.id!==id);delete cart[id];await save();render()}
   if(a==='trxmini'){trxMini=!trxMini;render()}
@@ -584,7 +592,14 @@ document.addEventListener('click',async e=>{
  finally{busy=false}
 });
 
-function changeText(){const el=$('#paid'),ch=$('#change');if(!el||!ch)return;const p=Number(el.value),c=p-total();ch.textContent=!p?'Kembalian: -':c<0?'Kurang '+rp(-c):'Kembalian: '+rp(c)}
+function changeText(){
+ const el=$('#paid'),ch=$('#change');if(!el||!ch)return;
+ const sum=total(),p=Number(el.value),c=p-sum;
+ ch.textContent=!p?'Kembalian: -':c<0?'Kurang '+rp(-c):c===0&&sum?'Kembalian: Rp0 (Uang pas)':'Kembalian: '+rp(c);
+ const ex=$('[data-a="payexact"]');
+ if(ex){ex.classList.toggle('on',!!sum&&p===sum);ex.classList.toggle('alt',!(sum&&p===sum))}
+ document.querySelectorAll('[data-a="paynom"]').forEach(b=>{const on=p>0&&Number(b.dataset.id)===p;b.classList.toggle('on',on);b.classList.toggle('alt',!on)});
+}
 document.addEventListener('input',async e=>{
  const el=e.target;
  if(el.id==='paid'){draft.paid=el.value;changeText();return}
