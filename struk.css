@@ -1,0 +1,30 @@
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:#eceef2;color:#111;font:14px/1.45 "Courier New",ui-monospace,SFMono-Regular,Menlo,monospace}
+#wrap{max-width:360px;margin:auto}
+.actions{display:flex;justify-content:center;margin-bottom:12px}
+.actions button{font:600 15px system-ui,sans-serif;background:#7a3e12;color:#fff;border:0;border-radius:10px;padding:12px 20px;cursor:pointer;width:100%}
+.paper{background:#fff;padding:22px 18px;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.08)}
+.logo{display:block;width:72px;height:72px;object-fit:contain;margin:0 auto 10px;border-radius:14px}
+.center{text-align:center}.bold{font-weight:700}
+.shop{font-size:17px;font-weight:700;margin:0;text-align:center}
+.addr{margin:4px 0 0;text-align:center;font-size:13px;white-space:pre-line}
+hr{border:0;border-top:1px dashed #333;margin:10px 0}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+td{padding:1.5px 0;vertical-align:top}
+.kv td:first-child{width:88px;white-space:nowrap}
+.kv td:nth-child(2){width:14px;text-align:center}
+.order{text-align:center;font-weight:700;font-size:15px;margin:2px 0}
+.item{margin:6px 0}
+.item-name{font-weight:700}
+.item-row{display:flex;justify-content:space-between;padding-left:10px}
+.sum td:first-child{text-align:right;padding-right:6px;width:46%}
+.sum td:nth-child(2){width:14px;text-align:center}
+.sum td:last-child{text-align:right;white-space:nowrap}
+.foot{text-align:center;margin:4px 0;font-size:13px}
+a{color:#111;text-decoration:none}
+@page{margin:8mm}
+@media print{
+ body{background:#fff;padding:0}
+ .actions{display:none!important}
+ .paper{box-shadow:none;padding:0;border-radius:0}
+}
