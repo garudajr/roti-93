@@ -68,7 +68,7 @@ function render(){
   <div class="box">${db.products.map(p=>`<div class="row"><span>${esc(p.name)}<br>${esc(p.cat)}, ${rp(p.price)}</span>${btn('edit','Edit',p.id)}${btn('del','Hapus',p.id)}</div>`).join('')}</div>`}
   if(tab==='profil')h+=`<form class="box" data-f="shop"><h2>Toko</h2>${field('name','Nama toko',s.name,'required maxlength="32"')}${field('address','Alamat',s.address,'maxlength="120"')}${field('wa','Nomor WhatsApp',s.wa,'type="tel" pattern="[0-9+ \\-]{0,20}"')}
   <label>Admin bertugas<select name="admin">${['Anis','Didit'].map(a=>`<option ${a===admin?'selected':''}>${a}</option>`).join('')}</select></label>${field('idle','Kunci otomatis (menit)',s.idle,'type="number" min="1" max="60" required')}<button>Simpan profil</button></form>
-  <div class="box"><h2>Logo struk</h2>${s.logo?`<img src="${esc(s.logo)}" alt="Logo toko" width="128"><br>${btn('nologo','Hapus logo')}`:''}<label>Unggah gambar<input type="file" id="logo" accept="image/png,image/jpeg,image/webp"></label></div>
+  <div class="box"><h2>Logo struk</h2>${s.logo?`<img src="${esc(s.logo)}" alt="Logo toko" id="preview" style="max-width:100%;border:1px dashed #999"><br>${btn('nologo','Hapus logo')}`:''}${s.logo&&!s.logoSrc?'<p>Unggah ulang logo lama agar bisa dipotong dan diperbesar.</p>':''}${[['logoW','Ukuran Lebar Logo',200,384,8,s.logoW||368,'px'],['logoT','Kontras hitam-putih (geser kanan: lebih tebal)',60,220,5,s.logoT||150,'']].map(([n,l,a,b,st,v,u])=>`<label>${l}: <output id="${n}Out">${v}${u}</output><input type="range" id="${n}" min="${a}" max="${b}" step="${st}" value="${v}" data-u="${u}"></label>`).join('')}<label>Unggah gambar<input type="file" id="logo" accept="image/png,image/jpeg,image/webp"></label></div>
   ${pinForm()}<div class="box"><h2>Printer dan data</h2>${navigator.bluetooth?'':'<p>Browser ini tidak mendukung Web Bluetooth. Gunakan Chrome di Android atau laptop.</p>'}<div class="wrap">${btn('bt','Hubungkan printer')}${btn('test','Test Print')}${btn('export','Backup Data (Export JSON)')}</div><label>Restore Data (Import JSON)<input type="file" id="restore" accept=".json,application/json"></label></div>`;
   h+='</main>';
  }
@@ -85,28 +85,57 @@ async function connect(){
   if(c.properties.write||c.properties.writeWithoutResponse){chr=c;dev.addEventListener('gattserverdisconnected',()=>chr=null);toast('Printer terhubung.');return}
  g.disconnect();toast('Perangkat ini tidak bisa menerima data cetak.');
 }
+const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,w,h);x.imageSmoothingQuality='high';return[c,x]};
+const lum=(d,i)=>.299*d[i]+.587*d[i+1]+.114*d[i+2];
+// Potong bingkai putih/transparan, simpan sumber abu-abu untuk diatur ulang lewat slider
+async function trimLogo(file){
+ const img=await createImageBitmap(file),k=Math.min(1,2000/Math.max(img.width,img.height));
+ const[c,x]=canvas(Math.max(1,Math.round(img.width*k)),Math.max(1,Math.round(img.height*k)));
+ x.drawImage(img,0,0,c.width,c.height);
+ const d=x.getImageData(0,0,c.width,c.height).data;
+ let l=c.width,t=c.height,r=-1,b=-1;
+ for(let y=0;y<c.height;y++)for(let i=0;i<c.width;i++)if(lum(d,(y*c.width+i)*4)<235){l=Math.min(l,i);r=Math.max(r,i);t=Math.min(t,y);b=Math.max(b,y)}
+ if(r<0)throw Error('kosong');
+ const w=r-l+1,h=b-t+1,f=Math.min(1,600/Math.max(w,h));
+ const[o,ox]=canvas(Math.max(1,Math.round(w*f)),Math.max(1,Math.round(h*f)));
+ ox.drawImage(c,l,t,w,h,0,0,o.width,o.height);
+ const p=ox.getImageData(0,0,o.width,o.height);
+ for(let i=0;i<p.data.length;i+=4)p.data.fill(lum(p.data,i),i,i+3);
+ ox.putImageData(p,0,0);return o.toDataURL('image/png');
+}
+// Skala ke lebar pilihan (kelipatan 8), rasio tetap, lalu jadikan 1-bit
+async function makeLogo(){
+ const s=db.shop;if(!s.logoSrc)return;
+ const img=new Image();img.src=s.logoSrc;await img.decode();
+ let w=s.logoW||368,h=Math.round(w*img.height/img.width);
+ if(h>600){w=Math.max(8,Math.floor(600*img.width/img.height/8)*8);h=Math.round(w*img.height/img.width)}
+ const[c,x]=canvas(w,Math.max(1,h));x.drawImage(img,0,0,c.width,c.height);
+ const p=x.getImageData(0,0,c.width,c.height),limit=s.logoT||150;
+ for(let i=0;i<p.data.length;i+=4)p.data.fill(lum(p.data,i)<limit?0:255,i,i+3);
+ x.putImageData(p,0,0);s.logo=c.toDataURL('image/png');
+}
 async function raster(){
  const img=new Image();img.src=db.shop.logo;await img.decode();
- const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
- const x=c.getContext('2d');x.drawImage(img,0,0);
- const d=x.getImageData(0,0,c.width,c.height).data,w=c.width/8,out=new Uint8Array(w*c.height);
- for(let i=0;i<c.width*c.height;i++)if(d[i*4]<128)out[i>>3]|=128>>(i%8);
- return[29,118,48,0,w,0,c.height&255,c.height>>8,...out];
+ const[c,x]=canvas(384,img.height);x.drawImage(img,Math.floor((384-img.width)/2),0);
+ const d=x.getImageData(0,0,384,c.height).data,out=new Uint8Array(48*c.height);
+ for(let i=0;i<384*c.height;i++)if(d[i*4]<128)out[i>>3]|=128>>(i%8);
+ return[27,97,1,29,118,48,0,48,0,c.height&255,c.height>>8,...out];
 }
 async function print(t){
  const out=[27,64,27,97,1],s=db.shop;
  const line=(x='')=>out.push(...enc.encode(String(x).normalize('NFKD').replace(/[^\x20-\x7e]/g,'')),10);
  const lr=(a,b)=>line(a.length+b.length<32?a+' '.repeat(32-a.length-b.length)+b:a+'\n'.repeat(0)+' '+b);
- if(s.logo)out.push(...await raster(),10);
+ if(s.logo){for(const v of await raster())out.push(v);out.push(10)}
  out.push(27,69,1);line(s.name);out.push(27,69,0);if(s.address)line(s.address);
  out.push(27,97,0);line('-'.repeat(32));line(t.no);line(new Date(t.at).toLocaleString('id-ID'));line('Admin: '+t.admin);line('-'.repeat(32));
  for(const i of t.items){line(i.name);lr(`${i.q} x ${rp(i.price)}`,rp(i.q*i.price))}
  line('-'.repeat(32));lr('TOTAL',rp(t.total));lr('Tunai',rp(t.paid));lr('Kembali',rp(t.paid-t.total));
  out.push(27,97,1);line();if(s.wa)line('WA: '+s.wa);line('Terima kasih!');out.push(10,10,10);
  const b=new Uint8Array(out);
- for(let i=0;i<b.length;i+=100){
-  const p=b.slice(i,i+100);
-  if(chr.properties.write)await chr.writeValueWithResponse(p);else{await chr.writeValueWithoutResponse(p);await new Promise(r=>setTimeout(r,30))}
+ for(let i=0;i<b.length;i+=64){
+  const p=b.slice(i,i+64);
+  if(chr.properties.write)await chr.writeValueWithResponse(p);else await chr.writeValueWithoutResponse(p);
+  await new Promise(r=>setTimeout(r,20));
  }
 }
 async function pay(){
@@ -138,7 +167,7 @@ document.addEventListener('click',async e=>{
    if(!chr)toast('Hubungkan printer dulu.');
    else await print(a==='re'?db.trx.find(t=>t.no===id):{no:'TEST PRINT',at:Date.now(),admin,items:[{name:'Tes',q:1,price:1000}],total:1000,paid:1000});
   }
-  if(a==='nologo'){db.shop.logo='';await save();render()}
+  if(a==='nologo'){db.shop.logo=db.shop.logoSrc='';await save();render()}
   if(a==='export'&&confirm('File backup TIDAK terenkripsi dan berisi data toko. Simpan secara pribadi. Lanjutkan?')){
    const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify({app:'roti93',db})],{type:'application/json'}));
    l.download=`backup-roti93-${new Date().toLocaleDateString('sv')}.json`;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),1000);
@@ -147,7 +176,12 @@ document.addEventListener('click',async e=>{
  busy=false;
 });
 function changeText(){const p=Number($('#paid').value),c=p-total();$('#change').textContent=!p?'Kembalian: -':c<0?'Kurang '+rp(-c):'Kembalian: '+rp(c)}
-document.addEventListener('input',e=>{if(e.target.id==='paid')changeText()});
+document.addEventListener('input',async e=>{
+ const el=e.target;if(el.id==='paid')changeText();
+ if(el.type!=='range')return;
+ db.shop[el.id]=Number(el.value);$('#'+el.id+'Out').textContent=el.value+el.dataset.u;
+ await makeLogo();if($('#preview'))$('#preview').src=db.shop.logo;
+});
 
 document.addEventListener('submit',async e=>{
  const f=e.target.dataset.f;if(!f)return;e.preventDefault();if(busy)return;busy=true;
@@ -174,21 +208,20 @@ function valid(x){
  const item=i=>i&&str(i.name,40)&&num(i.price);
  return x&&x.shop&&str(x.shop.name,32)&&str(x.shop.address,120)&&str(x.shop.wa,20)&&num(x.shop.idle)&&x.shop.idle>=1&&x.shop.idle<=60
  &&str(x.shop.logo,200000)&&(!x.shop.logo||x.shop.logo.startsWith('data:image/png;base64,'))
+ &&(!x.shop.logoSrc||str(x.shop.logoSrc,1e6)&&x.shop.logoSrc.startsWith('data:image/png;base64,'))
+ &&['logoW','logoT'].every(k=>x.shop[k]===undefined||num(x.shop[k])&&x.shop[k]<=384&&(k!=='logoW'||x.shop[k]>=200&&x.shop[k]%8===0))
  &&Array.isArray(x.products)&&x.products.every(p=>item(p)&&str(p.id,40)&&str(p.cat,30))
  &&x.seq&&Object.values(x.seq).every(num)
  &&Array.isArray(x.trx)&&x.trx.every(t=>t&&str(t.no,30)&&str(t.admin,10)&&num(t.at)&&num(t.total)&&num(t.paid)&&Array.isArray(t.items)&&t.items.every(i=>item(i)&&num(i.q)));
 }
 document.addEventListener('change',async e=>{
- const el=e.target,file=el.files?.[0];if(!file)return;
+ const el=e.target;
+ if(el.type==='range'){await save();return}
+ const file=el.files?.[0];if(!file)return;
  try{
   if(el.id==='logo'){
    if(file.size>5e6)throw Error();
-   const img=await createImageBitmap(file),k=Math.min(256/img.width,160/img.height),c=document.createElement('canvas');
-   c.width=Math.max(8,Math.floor(img.width*k/8)*8);c.height=Math.max(1,Math.round(img.height*k));
-   const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
-   const p=x.getImageData(0,0,c.width,c.height);
-   for(let i=0;i<p.data.length;i+=4){const v=.299*p.data[i]+.587*p.data[i+1]+.114*p.data[i+2]<150?0:255;p.data.fill(v,i,i+3)}
-   x.putImageData(p,0,0);db.shop.logo=c.toDataURL('image/png');
+   db.shop.logoSrc=await trimLogo(file);await makeLogo();
   }else if(el.id==='restore'){
    if(file.size>5e6)throw Error();
    const j=JSON.parse(await file.text());
