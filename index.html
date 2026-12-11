@@ -3,12 +3,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self';img-src 'self' data: blob:;object-src 'none';base-uri 'none';form-action 'none'">
 <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#7a3e12">
-<title>Kasir Toko</title><link rel="manifest" href="./manifest.json"><link rel="icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css">
+<title>Kasir Roti 93</title><link rel="manifest" href="./manifest.json"><link rel="icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css">
 </head><body>
-<section id="lock"><form id="login" autocomplete="off">
-<img src="./icon-192.png" alt="" width="80"><h1>Kasir terkunci</h1>
-<label>Admin bertugas<select id="who"><option>Anis</option><option>Didit</option></select></label>
-<label>PIN<input id="pin" type="password" inputmode="numeric" maxlength="12" required></label>
-<button>Buka kasir</button><p id="msg" role="alert"></p></form></section>
-<div id="app" hidden></div><div id="toast" role="status"></div>
+<div id="splash" role="status" aria-label="Memuat Kasir Roti 93">
+ <div class="sp-card">
+  <div class="sp-ring"><img src="./logo-struk.png" alt="Logo Roti 93" class="sp-logo"></div>
+  <p class="sp-title">Kasir Roti 93</p>
+  <span class="sp-bar"><i></i></span>
+ </div>
+</div>
+<div id="app"></div><div id="toast" role="status"></div>
 <script src="./app.js"></script></body></html>
